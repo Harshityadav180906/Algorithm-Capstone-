@@ -1,33 +1,14 @@
-"""
-Intelligent Courier Planning System (Capstone Prototype)
-=========================================================
-Pipeline:
-  Phase 1  Problem design   -> Parcel model + weighted graph (depot = node 0)
-  Phase 2  Prioritization   -> Merge sort (by deadline/priority) + 0/1 Knapsack DP
-  Phase 3  Route making     -> Dijkstra (shortest paths) + Nearest-Neighbor TSP
-  Phase 4  Performance      -> Timing on multiple input sizes + runtime chart
-  Phase 5  Demo             -> Run `python courier_planner.py` and screenshot output
-
-Run:  python courier_planner.py
-Needs: matplotlib (pip install matplotlib) for the runtime chart only.
-"""
-
 import heapq
 import random
 import time
 from dataclasses import dataclass
 
-
-# ----------------------------------------------------------------------------
-# PHASE 1: PROBLEM DESIGN - data model
-# ----------------------------------------------------------------------------
-@dataclass
 class Parcel:
-    pid: int          # unique parcel ID
-    weight: int       # weight in kg (integer, needed for DP table)
-    value: int        # priority/value score (higher = more important)
-    deadline: int     # delivery deadline in hours (lower = more urgent)
-    dest: int         # destination node in the graph
+    pid: int          
+    weight: int       
+    value: int          
+    deadline: int     
+    dest: int         
 
     def __repr__(self):
         return (f"P{self.pid}(w={self.weight}, v={self.value}, "
@@ -35,7 +16,6 @@ class Parcel:
 
 
 def generate_parcels(n, num_nodes, seed=42):
-    """Create n random parcels whose destinations lie in nodes 1..num_nodes-1."""
     rng = random.Random(seed)
     return [Parcel(pid=i + 1,
                    weight=rng.randint(1, 15),
@@ -46,11 +26,6 @@ def generate_parcels(n, num_nodes, seed=42):
 
 
 def generate_graph(num_nodes, seed=7):
-    """
-    Build a connected, undirected weighted graph as an adjacency list.
-    graph[u] = [(v, distance_km), ...]. Node 0 is the depot.
-    A random spanning chain guarantees connectivity, then extra edges are added.
-    """
     rng = random.Random(seed)
     graph = {i: [] for i in range(num_nodes)}
     nodes = list(range(num_nodes))
@@ -60,17 +35,14 @@ def generate_graph(num_nodes, seed=7):
         graph[u].append((v, w))
         graph[v].append((u, w))
 
-    for i in range(1, num_nodes):                      # spanning chain
+    for i in range(1, num_nodes):                      
         add_edge(nodes[i - 1], nodes[i], rng.randint(2, 20))
-    for _ in range(num_nodes * 2):                     # extra random edges
+    for _ in range(num_nodes * 2):                     
         u, v = rng.sample(range(num_nodes), 2)
         add_edge(u, v, rng.randint(2, 25))
     return graph
 
 
-# ----------------------------------------------------------------------------
-# PHASE 2: SORTING + DYNAMIC PROGRAMMING
-# ----------------------------------------------------------------------------
 def merge_sort(items, key):
     """Stable merge sort, O(n log n). `key` extracts the sort value."""
     if len(items) <= 1:
@@ -91,27 +63,20 @@ def merge_sort(items, key):
 
 
 def prioritize(parcels):
-    """Most urgent first: earliest deadline, ties broken by higher value."""
     return merge_sort(parcels, key=lambda p: (p.deadline, -p.value))
 
 
 def knapsack(parcels, capacity):
-    """
-    0/1 Knapsack via DP, O(n * W) time and space.
-    dp[i][w] = best total value using the first i parcels with capacity w.
-    Returns (best_value, selected_parcels, dp_table).
-    """
     n = len(parcels)
     dp = [[0] * (capacity + 1) for _ in range(n + 1)]
 
     for i in range(1, n + 1):
         p = parcels[i - 1]
         for w in range(capacity + 1):
-            dp[i][w] = dp[i - 1][w]                           # skip parcel
-            if p.weight <= w:                                 # or take it
+            dp[i][w] = dp[i - 1][w]                           
+            if p.weight <= w:                                
                 dp[i][w] = max(dp[i][w], dp[i - 1][w - p.weight] + p.value)
 
-    # Backtrack to recover which parcels were chosen
     selected, w = [], capacity
     for i in range(n, 0, -1):
         if dp[i][w] != dp[i - 1][w]:
@@ -121,11 +86,7 @@ def knapsack(parcels, capacity):
     return dp[n][capacity], selected, dp
 
 
-# ----------------------------------------------------------------------------
-# PHASE 3: GRAPH PROCESSING
-# ----------------------------------------------------------------------------
 def dijkstra(graph, source):
-    """Heap-based Dijkstra, O((V+E) log V). Returns (dist, prev) dicts."""
     dist = {node: float("inf") for node in graph}
     prev = {node: None for node in graph}
     dist[source] = 0
@@ -134,7 +95,7 @@ def dijkstra(graph, source):
     while heap:
         d, u = heapq.heappop(heap)
         if d > dist[u]:
-            continue                                          # stale entry
+            continue                                         
         for v, w in graph[u]:
             nd = d + w
             if nd < dist[v]:
@@ -145,7 +106,6 @@ def dijkstra(graph, source):
 
 
 def build_path(prev, target):
-    """Rebuild the node sequence to `target` from Dijkstra's prev map."""
     path = []
     while target is not None:
         path.append(target)
@@ -154,7 +114,6 @@ def build_path(prev, target):
 
 
 def shortest_path_matrix(graph, stops):
-    """Run Dijkstra from each stop. Returns dist[a][b] and prev[a] maps."""
     dist, prevs = {}, {}
     for s in stops:
         dist[s], prevs[s] = dijkstra(graph, s)
@@ -162,11 +121,6 @@ def shortest_path_matrix(graph, stops):
 
 
 def nearest_neighbor_tsp(dist, depot, stops):
-    """
-    Greedy TSP approximation, O(k^2): always go to the closest unvisited stop,
-    then return to the depot. Not optimal, but fast and simple.
-    Returns (route, total_distance).
-    """
     unvisited = set(stops) - {depot}
     route, current, total = [depot], depot, 0
     while unvisited:
@@ -180,11 +134,8 @@ def nearest_neighbor_tsp(dist, depot, stops):
     return route, total
 
 
-# ----------------------------------------------------------------------------
-# FULL PIPELINE
-# ----------------------------------------------------------------------------
+
 def plan_delivery(parcels, graph, capacity, depot=0, verbose=True):
-    """Sort -> Knapsack -> Dijkstra -> Nearest-neighbor TSP."""
     sorted_parcels = prioritize(parcels)
     best_value, chosen, dp = knapsack(sorted_parcels, capacity)
 
@@ -192,7 +143,6 @@ def plan_delivery(parcels, graph, capacity, depot=0, verbose=True):
     dist, prevs = shortest_path_matrix(graph, stops)
     route, total = nearest_neighbor_tsp(dist, depot, stops)
 
-    # Expand each leg into the real road path
     full_path = [depot]
     for a, b in zip(route, route[1:]):
         full_path.extend(build_path(prevs[a], b)[1:])
@@ -211,9 +161,6 @@ def plan_delivery(parcels, graph, capacity, depot=0, verbose=True):
     return chosen, best_value, route, total, dp
 
 
-# ----------------------------------------------------------------------------
-# PHASE 4: PERFORMANCE TESTING
-# ----------------------------------------------------------------------------
 def timed(fn, *args):
     t0 = time.perf_counter()
     result = fn(*args)
@@ -221,7 +168,6 @@ def timed(fn, *args):
 
 
 def benchmark(sizes, capacity=100):
-    """Time each major step for every input size."""
     results = {"sort": [], "knapsack": [], "dijkstra": [], "tsp": []}
     print(f"\n{'n':>6} | {'sort(s)':>9} | {'knapsack(s)':>11} | "
           f"{'dijkstra(s)':>11} | {'tsp(s)':>9}")
@@ -270,32 +216,24 @@ def plot_runtimes(sizes, results, filename="runtime_chart.png"):
 
 
 def correctness_tests():
-    """Small sanity checks to include as test-case evidence."""
-    # Sorting
     ps = [Parcel(1, 5, 50, 10, 1), Parcel(2, 5, 60, 3, 2), Parcel(3, 5, 40, 3, 3)]
     assert [p.pid for p in prioritize(ps)] == [2, 3, 1]
 
-    # Knapsack: classic example, capacity 50 -> best value 220 (items 2 and 3)
     items = [Parcel(1, 10, 60, 1, 1), Parcel(2, 20, 100, 1, 1),
              Parcel(3, 30, 120, 1, 1)]
     best, chosen, _ = knapsack(items, 50)
     assert best == 220 and {p.pid for p in chosen} == {2, 3}
 
-    # Dijkstra: 0-1 (4), 0-2 (1), 2-1 (2) -> shortest 0->1 is 3 via node 2
     g = {0: [(1, 4), (2, 1)], 1: [(0, 4), (2, 2)], 2: [(0, 1), (1, 2)]}
     d, prev = dijkstra(g, 0)
     assert d[1] == 3 and build_path(prev, 1) == [0, 2, 1]
 
-    # TSP on a triangle returns to depot
     dist = {0: {0: 0, 1: 3, 2: 1}, 1: {0: 3, 1: 0, 2: 2}, 2: {0: 1, 1: 2, 2: 0}}
     route, total = nearest_neighbor_tsp(dist, 0, [0, 1, 2])
     assert route == [0, 2, 1, 0] and total == 6
     print("All correctness tests passed.")
 
 
-# ----------------------------------------------------------------------------
-# MAIN DEMO
-# ----------------------------------------------------------------------------
 def main():
     print("=" * 60)
     print("CORRECTNESS TESTS")
@@ -313,7 +251,6 @@ def main():
     print()
     chosen, best, route, total, dp = plan_delivery(parcels, graph, capacity=40)
 
-    # Show a slice of the DP table as evidence (rows = parcels, cols = capacity)
     print("\nDP table (first 6 rows, capacities 0..40 step 5):")
     print("      cap: " + " ".join(f"{w:>4}" for w in range(0, 41, 5)))
     for i in range(min(6, len(dp))):
